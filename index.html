@@ -774,6 +774,36 @@
            so Onyx / Fenix / Tai questions are interleaved, never grouped by section. */
         return SECTION1.concat(QUESTIONS).concat(SECTION3);
       }
+      /* ----- no-repeat across matches (Wally 2026-11-27) -----
+         A question counts as used once it is asked. Used questions are kept
+         in localStorage and stay out of later matches, in every section.
+         When the fresh pool cannot fill a match, the used list resets so
+         the match still has enough questions. */
+      var USED_KEY = "triviaQuizUsed";
+      function loadUsed() {
+        try {
+          var raw = localStorage.getItem(USED_KEY);
+          var arr = raw ? JSON.parse(raw) : [];
+          return Array.isArray(arr) ? arr : [];
+        } catch (e) { return []; }
+      }
+      function saveUsed(list) {
+        try { localStorage.setItem(USED_KEY, JSON.stringify(list)); } catch (e) {}
+      }
+      function markUsed(q) {
+        var used = loadUsed();
+        if (used.indexOf(q.q) === -1) { used.push(q.q); saveUsed(used); }
+      }
+      function freshPool(pool, need) {
+        var used = loadUsed();
+        var fresh = pool.filter(function (q) { return used.indexOf(q.q) === -1; });
+        if (fresh.length < need) { saveUsed([]); return pool.slice(); }
+        return fresh;
+      }
+      function freshCount() {
+        var used = loadUsed();
+        return questionPool().filter(function (q) { return used.indexOf(q.q) === -1; }).length;
+      }
       var LENGTH_OPTIONS = {
         all:  { def: 16, opts: [{ n: 16, label: "Classic" }, { n: 24, label: "Long" }, { n: 64, label: "Full" }] },
         onyx: { def: 20, opts: [{ n: 10, label: "Quick" }, { n: 20, label: "Full" }] },
@@ -797,7 +827,9 @@
           });
           wrap.appendChild(b);
         });
-        $("start-note").textContent = questionPool().length + " questions · shuffled";
+        var poolLen = questionPool().length;
+        var fresh = freshCount();
+        $("start-note").textContent = poolLen + " questions · shuffled" + (fresh < poolLen ? " · " + fresh + " fresh" : "");
       }
       function setSection(s) {
         state.section = s;
@@ -823,7 +855,7 @@
 
       function startGame() {
         stopTimer();
-        var pool = questionPool();
+        var pool = freshPool(questionPool(), state.length);
         state.deck = shuffle(pool).slice(0, Math.min(state.length, pool.length));
         state.idx = 0;
         state.history = [];
@@ -839,6 +871,7 @@
       function renderQuestion() {
         state.answered = false;
         var q = state.deck[state.idx];
+        markUsed(q);
         var pi = currentPlayerIndex();
         var player = state.players[pi];
 
